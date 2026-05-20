@@ -1,0 +1,826 @@
+from OpenGL.GL import *
+from OpenGL.GLUT import *
+from OpenGL.GLU import *
+
+import math
+import time
+import random
+
+# ---------------- GLOBALS ----------------
+fovY = 100
+
+ROOM_W = 1200
+ROOM_H = 900
+edge_x = ROOM_W / 2
+edge_y = ROOM_H / 2
+
+camera_radius = 900
+camera_theta = 270
+camera_height = 700
+
+player_pos = [-350, -250, 0]
+player_rot = 0
+
+reception_desk_pos = [280, 280, 0]
+reception_player_spot = [220, 360, 0]
+customer_reception_spot = [360, 160, 0]
+
+cook_table_pos = [-350, 90, 0]
+
+door_inside = [360, -430, 0]
+door_outside = [360, -650, 0]
+
+customer_pos = [door_outside[0], door_outside[1], 0]
+customer_target = customer_reception_spot
+customer_state = "entering"
+customer_face = ""
+customer_color = (0.2, 0.5, 1.0)
+
+game_mode = "shop"
+order_accepted = False
+drink_made = False
+last_result = ""
+
+cup_spin = 0
+
+liquids = [
+    ("Matcha", (0.1, 0.8, 0.2)),
+    ("Strawberry", (1.0, 0.1, 0.2)),
+    ("Mango", (1.0, 0.8, 0.1)),
+    ("Tea", (0.9, 0.45, 0.1)),
+    ("Milk", (1.0, 1.0, 0.85))
+]
+
+order_layers = []
+made_layers = []
+
+order_has_boba = False
+made_has_boba = False
+
+score = 0
+served = 0
+
+
+# ---------------- TEXT ----------------
+def draw_text(x, y, text, font=GLUT_BITMAP_HELVETICA_18):
+    glColor3f(1, 1, 1)
+
+    glMatrixMode(GL_PROJECTION)
+    glPushMatrix()
+    glLoadIdentity()
+    gluOrtho2D(0, 1000, 0, 800)
+
+    glMatrixMode(GL_MODELVIEW)
+    glPushMatrix()
+    glLoadIdentity()
+
+    glRasterPos2f(x, y)
+    for ch in text:
+        glutBitmapCharacter(font, ord(ch))
+
+    glPopMatrix()
+    glMatrixMode(GL_PROJECTION)
+    glPopMatrix()
+    glMatrixMode(GL_MODELVIEW)
+
+
+def draw_black_text(x, y, text, font=GLUT_BITMAP_HELVETICA_18):
+    glColor3f(0, 0, 0)
+
+    glMatrixMode(GL_PROJECTION)
+    glPushMatrix()
+    glLoadIdentity()
+    gluOrtho2D(0, 1000, 0, 800)
+
+    glMatrixMode(GL_MODELVIEW)
+    glPushMatrix()
+    glLoadIdentity()
+
+    glRasterPos2f(x, y)
+    for ch in text:
+        glutBitmapCharacter(font, ord(ch))
+
+    glPopMatrix()
+    glMatrixMode(GL_PROJECTION)
+    glPopMatrix()
+    glMatrixMode(GL_MODELVIEW)
+
+
+# ---------------- BASIC SHAPES ----------------
+def draw_box(x, y, z, sx, sy, sz, color):
+    glPushMatrix()
+    glColor3f(color[0], color[1], color[2])
+    glTranslatef(x, y, z)
+    glScalef(sx, sy, sz)
+    glutSolidCube(1)
+    glPopMatrix()
+
+
+def draw_2d_box(x, y, w, h, color):
+    glMatrixMode(GL_PROJECTION)
+    glPushMatrix()
+    glLoadIdentity()
+    gluOrtho2D(0, 1000, 0, 800)
+
+    glMatrixMode(GL_MODELVIEW)
+    glPushMatrix()
+    glLoadIdentity()
+
+    glColor3f(color[0], color[1], color[2])
+    glBegin(GL_QUADS)
+    glVertex3f(x, y, 0)
+    glVertex3f(x + w, y, 0)
+    glVertex3f(x + w, y + h, 0)
+    glVertex3f(x, y + h, 0)
+    glEnd()
+
+    glPopMatrix()
+    glMatrixMode(GL_PROJECTION)
+    glPopMatrix()
+    glMatrixMode(GL_MODELVIEW)
+
+
+def draw_person(x, y, z, body_color):
+    glPushMatrix()
+    glTranslatef(x, y, z)
+
+    glColor3f(0.1, 0.1, 0.8)
+
+    glPushMatrix()
+    glTranslatef(-10, 0, 25)
+    gluCylinder(gluNewQuadric(), 6, 8, 45, 10, 10)
+    glPopMatrix()
+
+    glPushMatrix()
+    glTranslatef(10, 0, 25)
+    gluCylinder(gluNewQuadric(), 6, 8, 45, 10, 10)
+    glPopMatrix()
+
+    glColor3f(body_color[0], body_color[1], body_color[2])
+    glPushMatrix()
+    glTranslatef(0, 0, 80)
+    glScalef(35, 22, 55)
+    glutSolidCube(1)
+    glPopMatrix()
+
+    glColor3f(0.95, 0.75, 0.55)
+    glPushMatrix()
+    glTranslatef(0, 0, 125)
+    gluSphere(gluNewQuadric(), 18, 12, 12)
+    glPopMatrix()
+
+    glPopMatrix()
+
+def draw_chef_hat():
+    glColor3f(1, 1, 1)
+
+    # hat base
+    glPushMatrix()
+    glTranslatef(0, 0, 145)
+    glScalef(34, 24, 14)
+    glutSolidCube(1)
+    glPopMatrix()
+
+    # fluffy top parts
+    glPushMatrix()
+    glTranslatef(-15, 0, 160)
+    gluSphere(gluNewQuadric(), 12, 10, 10)
+    glPopMatrix()
+
+    glPushMatrix()
+    glTranslatef(0, 0, 166)
+    gluSphere(gluNewQuadric(), 14, 10, 10)
+    glPopMatrix()
+
+    glPushMatrix()
+    glTranslatef(15, 0, 160)
+    gluSphere(gluNewQuadric(), 12, 10, 10)
+    glPopMatrix()
+
+def draw_player():
+    glPushMatrix()
+    glTranslatef(player_pos[0], player_pos[1], player_pos[2])
+    glRotatef(player_rot, 0, 0, 1)
+
+    draw_person(0, 0, 0, (0.1, 0.8, 0.3))
+    draw_chef_hat()
+
+    glPopMatrix()
+
+
+def draw_customer():
+    draw_person(customer_pos[0], customer_pos[1], customer_pos[2], customer_color)
+
+    if customer_state == "waiting_order" and not order_accepted:
+        draw_3d_boba_cup(
+            customer_pos[0],
+            customer_pos[1],
+            customer_pos[2] + 150,
+            order_layers,
+            order_has_boba,
+            0.45
+        )
+
+    if customer_face != "":
+        draw_text(620, 720, "Customer: " + customer_face)
+
+
+# ---------------- ROOM ----------------
+def draw_floor():
+    tile_size = 100
+
+    glBegin(GL_QUADS)
+    for x in range(-int(edge_x), int(edge_x), tile_size):
+        for y in range(-int(edge_y), int(edge_y), tile_size):
+            if ((x // tile_size) + (y // tile_size)) % 2 == 0:
+                glColor3f(0.95, 0.85, 0.75)
+            else:
+                glColor3f(0.85, 0.75, 0.65)
+
+            glVertex3f(x, y, 0)
+            glVertex3f(x + tile_size, y, 0)
+            glVertex3f(x + tile_size, y + tile_size, 0)
+            glVertex3f(x, y + tile_size, 0)
+    glEnd()
+
+
+def draw_wall_quad(x1, y1, z1, x2, y2, z2, x3, y3, z3, x4, y4, z4, color):
+    glColor3f(color[0], color[1], color[2])
+    glVertex3f(x1, y1, z1)
+    glVertex3f(x2, y2, z2)
+    glVertex3f(x3, y3, z3)
+    glVertex3f(x4, y4, z4)
+
+
+def should_draw_wall(wall_name):
+    rad = math.radians(camera_theta)
+    cam_x = camera_radius * math.cos(rad)
+    cam_y = camera_radius * math.sin(rad)
+
+    if wall_name == "front" and cam_y < -200:
+        return False
+    if wall_name == "back" and cam_y > 200:
+        return False
+    if wall_name == "left" and cam_x < -200:
+        return False
+    if wall_name == "right" and cam_x > 200:
+        return False
+
+    return True
+
+
+def draw_walls():
+    wall_h = 280
+    plank_w = 80
+    wood_colors = [
+        (0.45, 0.25, 0.10),
+        (0.60, 0.35, 0.15),
+        (0.35, 0.18, 0.08),
+        (0.70, 0.45, 0.22)
+    ]
+
+    glBegin(GL_QUADS)
+
+    if should_draw_wall("back"):
+        i = 0
+        x = -edge_x
+        while x < edge_x:
+            c = wood_colors[i % len(wood_colors)]
+            draw_wall_quad(x, edge_y, 0, x + plank_w, edge_y, 0, x + plank_w, edge_y, wall_h, x, edge_y, wall_h, c)
+            x += plank_w
+            i += 1
+
+    if should_draw_wall("front"):
+        door_w = 170
+        door_x = door_inside[0]
+        door_left = door_x - door_w / 2
+        door_right = door_x + door_w / 2
+
+        x = -edge_x
+        i = 0
+        while x < edge_x:
+            x2 = x + plank_w
+
+            if x2 < door_left or x > door_right:
+                c = wood_colors[i % len(wood_colors)]
+                draw_wall_quad(x, -edge_y, 0, x2, -edge_y, 0, x2, -edge_y, wall_h, x, -edge_y, wall_h, c)
+            else:
+                c = wood_colors[i % len(wood_colors)]
+                draw_wall_quad(x, -edge_y, 190, x2, -edge_y, 190, x2, -edge_y, wall_h, x, -edge_y, wall_h, c)
+
+            x += plank_w
+            i += 1
+
+    if should_draw_wall("left"):
+        y = -edge_y
+        i = 0
+        while y < edge_y:
+            c = wood_colors[i % len(wood_colors)]
+            draw_wall_quad(-edge_x, y, 0, -edge_x, y + plank_w, 0, -edge_x, y + plank_w, wall_h, -edge_x, y, wall_h, c)
+            y += plank_w
+            i += 1
+
+    if should_draw_wall("right"):
+        y = -edge_y
+        i = 0
+        while y < edge_y:
+            c = wood_colors[i % len(wood_colors)]
+            draw_wall_quad(edge_x, y, 0, edge_x, y + plank_w, 0, edge_x, y + plank_w, wall_h, edge_x, y, wall_h, c)
+            y += plank_w
+            i += 1
+
+    if should_draw_wall("back"):
+        glColor3f(0.2, 0.9, 1.0)
+
+        glVertex3f(-470, edge_y - 2, 110)
+        glVertex3f(-310, edge_y - 2, 110)
+        glVertex3f(-310, edge_y - 2, 220)
+        glVertex3f(-470, edge_y - 2, 220)
+
+        glVertex3f(80, edge_y - 2, 110)
+        glVertex3f(240, edge_y - 2, 110)
+        glVertex3f(240, edge_y - 2, 220)
+        glVertex3f(80, edge_y - 2, 220)
+
+    if should_draw_wall("right"):
+        glColor3f(0.2, 0.9, 1.0)
+
+        glVertex3f(edge_x - 2, -120, 110)
+        glVertex3f(edge_x - 2, 80, 110)
+        glVertex3f(edge_x - 2, 80, 220)
+        glVertex3f(edge_x - 2, -120, 220)
+
+    glEnd()
+
+
+def draw_shop_objects():
+    draw_box(280, 280, 45, 300, 80, 90, (0.35, 0.75, 0.45))
+    draw_box(-350, 280, 45, 330, 90, 90, (0.75, 0.45, 0.25))
+    draw_box(-350, 90, 35, 280, 80, 70, (0.45, 0.3, 0.2))
+    draw_box(360, -180, 2, 220, 180, 4, (0.4, 0.4, 0.9))
+    draw_box(0, edge_y - 5, 180, 320, 20, 80, (0.9, 0.25, 0.45))
+
+    draw_box(reception_player_spot[0], reception_player_spot[1], 5, 80, 80, 10, (1, 1, 0))
+    draw_box(customer_reception_spot[0], customer_reception_spot[1], 5, 70, 70, 10, (0.2, 0.8, 1.0))
+
+    draw_box(cook_table_pos[0], cook_table_pos[1] - 90, 5, 80, 80, 10, (1, 1, 0))
+
+
+# ---------------- ORDER / BOBA ----------------
+def new_order():
+    global order_layers, made_layers, order_accepted, drink_made
+    global customer_face, last_result, order_has_boba, made_has_boba
+    global customer_color
+
+    order_layers = []
+    made_layers = []
+
+    for i in range(3):
+        idx = random.randint(0, len(liquids) - 1)
+        order_layers.append(liquids[idx][0])
+
+    order_has_boba = random.choice([True, False])
+
+    order_accepted = False
+    drink_made = False
+    made_has_boba = False
+    customer_face = ""
+    last_result = ""
+    customer_color = (
+        random.uniform(0.2, 1.0),
+        random.uniform(0.2, 1.0),
+        random.uniform(0.2, 1.0)
+    )
+
+
+def get_color_by_name(name):
+    for item in liquids:
+        if item[0] == name:
+            return item[1]
+    return (1, 1, 1)
+
+
+def draw_3d_boba_cup(x, y, z, layers_list, has_boba, scale=1.0):
+    glPushMatrix()
+    glTranslatef(x, y, z)
+    glScalef(scale, scale, scale)
+    glRotatef(cup_spin, 0, 0, 1)
+
+    glColor3f(0.85, 0.9, 1.0)
+    glPushMatrix()
+    glTranslatef(0, 0, 45)
+    gluCylinder(gluNewQuadric(), 35, 25, 90, 20, 20)
+    glPopMatrix()
+
+    layer_h = 22
+    for i in range(len(layers_list)):
+        color = get_color_by_name(layers_list[i])
+        glColor3f(color[0], color[1], color[2])
+
+        glPushMatrix()
+        glTranslatef(0, 0, 50 + i * layer_h)
+        gluCylinder(gluNewQuadric(), 27, 23, layer_h, 20, 20)
+        glPopMatrix()
+
+    if has_boba:
+        glColor3f(0.02, 0.02, 0.02)
+        positions = [
+            (-14, -10, 55), (0, -12, 55), (14, -10, 55),
+            (-8, 5, 58), (8, 5, 58),
+            (-16, 12, 61), (0, 14, 61), (16, 12, 61)
+        ]
+
+        for p in positions:
+            glPushMatrix()
+            glTranslatef(p[0], p[1], p[2])
+            gluSphere(gluNewQuadric(), 5, 10, 10)
+            glPopMatrix()
+
+    glColor3f(0.9, 0.1, 0.2)
+    glPushMatrix()
+    glTranslatef(10, 0, 130)
+    glRotatef(15, 1, 0, 0)
+    gluCylinder(gluNewQuadric(), 3, 3, 70, 10, 10)
+    glPopMatrix()
+
+    glPopMatrix()
+
+
+def draw_order_sample_3d_ui():
+    if not order_accepted:
+        return
+
+    draw_text(800, 760, "ORDER CUP")
+
+    if order_has_boba:
+        draw_text(800, 735, "Addon: Boba")
+    else:
+        draw_text(800, 735, "Addon: None")
+
+    glViewport(740, 455, 240, 240)
+
+    glMatrixMode(GL_PROJECTION)
+    glPushMatrix()
+    glLoadIdentity()
+    gluPerspective(60, 1.0, 0.1, 1000)
+
+    glMatrixMode(GL_MODELVIEW)
+    glPushMatrix()
+    glLoadIdentity()
+
+    gluLookAt(0, -260, 150, 0, 0, 75, 0, 0, 1)
+    draw_3d_boba_cup(0, 0, 0, order_layers, order_has_boba, 1.25)
+
+    glPopMatrix()
+    glMatrixMode(GL_PROJECTION)
+    glPopMatrix()
+    glMatrixMode(GL_MODELVIEW)
+
+    glViewport(0, 0, 1000, 800)
+
+
+def draw_making_screen():
+    glViewport(0, 0, 1000, 800)
+
+    draw_2d_box(0, 0, 1000, 800, (0.95, 0.85, 0.75))
+
+    draw_black_text(350, 740, "BOBA MAKING SCREEN")
+    draw_black_text(220, 700, "Press 1-5 to add liquid layers. Press B for boba. Press C to confirm. X to exit.")
+
+    x = 100
+    y = 590
+
+    for i in range(len(liquids)):
+        name = liquids[i][0]
+        color = liquids[i][1]
+
+        draw_2d_box(x, y - i * 55, 160, 40, color)
+        draw_black_text(x + 10, y - i * 55 + 12, str(i + 1) + " = " + name)
+
+    draw_2d_box(x, y - 5 * 55, 160, 40, (0.05, 0.05, 0.05))
+    draw_text(x + 10, y - 5 * 55 + 12, "B = Boba")
+
+    draw_black_text(390, 620, "TARGET CUP")
+    draw_black_text(660, 620, "YOUR CUP")
+
+    glViewport(300, 170, 300, 380)
+
+    glMatrixMode(GL_PROJECTION)
+    glPushMatrix()
+    glLoadIdentity()
+    gluPerspective(65, 1.0, 0.1, 1000)
+
+    glMatrixMode(GL_MODELVIEW)
+    glPushMatrix()
+    glLoadIdentity()
+
+    gluLookAt(0, -330, 200, 0, 0, 75, 0, 0, 1)
+    draw_3d_boba_cup(0, 0, 0, order_layers, order_has_boba, 1.5)
+
+    glPopMatrix()
+    glMatrixMode(GL_PROJECTION)
+    glPopMatrix()
+    glMatrixMode(GL_MODELVIEW)
+
+    glViewport(590, 170, 300, 380)
+
+    glMatrixMode(GL_PROJECTION)
+    glPushMatrix()
+    glLoadIdentity()
+    gluPerspective(65, 1.0, 0.1, 1000)
+
+    glMatrixMode(GL_MODELVIEW)
+    glPushMatrix()
+    glLoadIdentity()
+
+    gluLookAt(0, -330, 200, 0, 0, 75, 0, 0, 1)
+    draw_3d_boba_cup(0, 0, 0, made_layers, made_has_boba, 1.5)
+
+    glPopMatrix()
+    glMatrixMode(GL_PROJECTION)
+    glPopMatrix()
+    glMatrixMode(GL_MODELVIEW)
+
+    glViewport(0, 0, 1000, 800)
+
+    draw_black_text(665, 210, "Layers added: " + str(len(made_layers)) + "/3")
+
+    if made_has_boba:
+        draw_black_text(690, 185, "Boba added")
+    else:
+        draw_black_text(690, 185, "No boba")
+
+
+# ---------------- INTERACTION ----------------
+def distance_2d(a, b):
+    return math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2)
+
+
+def near_reception():
+    return distance_2d(player_pos, reception_player_spot) < 90
+
+
+def near_cook_table():
+    point = [cook_table_pos[0], cook_table_pos[1] - 90, 0]
+    return distance_2d(player_pos, point) < 90
+
+
+def draw_popup():
+    if customer_state == "waiting_order" and near_reception() and not order_accepted:
+        draw_text(420, 420, "Press E to accept order")
+
+    elif order_accepted and not drink_made and near_cook_table():
+        draw_text(405, 420, "Press E to make boba")
+
+    elif drink_made and customer_state == "waiting_delivery" and near_reception():
+        draw_text(405, 420, "Press E to serve customer")
+
+
+# ---------------- CUSTOMER LOGIC ----------------
+def move_customer_towards(target, speed):
+    dx = target[0] - customer_pos[0]
+    dy = target[1] - customer_pos[1]
+    dist = math.sqrt(dx * dx + dy * dy)
+
+    if dist <= speed:
+        customer_pos[0] = target[0]
+        customer_pos[1] = target[1]
+        return True
+
+    customer_pos[0] += (dx / dist) * speed
+    customer_pos[1] += (dy / dist) * speed
+    return False
+
+
+def update_customer():
+    global customer_state, customer_pos
+
+    speed = 2
+
+    if customer_state == "entering":
+        reached_door = move_customer_towards(door_inside, speed)
+
+        if reached_door:
+            customer_state = "walking_to_counter"
+
+    elif customer_state == "walking_to_counter":
+        reached_counter = move_customer_towards(customer_reception_spot, speed)
+
+        if reached_counter:
+            customer_state = "waiting_order"
+
+    elif customer_state == "leaving":
+        reached_door = move_customer_towards(door_inside, speed)
+
+        if reached_door:
+            customer_state = "exiting"
+
+    elif customer_state == "exiting":
+        reached_outside = move_customer_towards(door_outside, speed)
+
+        if reached_outside:
+            customer_pos[0] = door_outside[0]
+            customer_pos[1] = door_outside[1]
+            customer_state = "entering"
+            new_order()
+
+
+# ---------------- CAMERA ----------------
+def getCameraPos():
+    rad = math.radians(camera_theta)
+
+    x = camera_radius * math.cos(rad)
+    y = camera_radius * math.sin(rad)
+    z = camera_height
+
+    return x, y, z, 0, 0, 0
+
+
+def setupCamera():
+    glMatrixMode(GL_PROJECTION)
+    glLoadIdentity()
+    gluPerspective(fovY, 1.25, 0.1, 3000)
+
+    glMatrixMode(GL_MODELVIEW)
+    glLoadIdentity()
+
+    x, y, z, p, q, r = getCameraPos()
+    gluLookAt(x, y, z, p, q, r, 0, 0, 1)
+
+
+# ---------------- INPUT ----------------
+def keyboardListener(key, x, y):
+    global player_pos, player_rot, game_mode
+    global order_accepted, drink_made, customer_state
+    global score, served, customer_face, last_result
+    global made_has_boba
+
+    if game_mode == "make":
+        if key == b'x':
+            game_mode = "shop"
+
+        elif key in [b'1', b'2', b'3', b'4', b'5']:
+            if len(made_layers) < 3:
+                idx = int(key.decode()) - 1
+                made_layers.append(liquids[idx][0])
+
+        elif key == b'b':
+            made_has_boba = True
+
+        elif key == b'c':
+            if len(made_layers) == 3:
+                drink_made = True
+                customer_state = "waiting_delivery"
+                game_mode = "shop"
+
+        return
+
+    step = 15
+    rot_step = 10
+
+    if key == b'w':
+        rad = math.radians(player_rot)
+        player_pos[0] -= math.sin(rad) * step
+        player_pos[1] += math.cos(rad) * step
+
+    elif key == b's':
+        rad = math.radians(player_rot)
+        player_pos[0] += math.sin(rad) * step
+        player_pos[1] -= math.cos(rad) * step
+
+    elif key == b'a':
+        player_rot += rot_step
+
+    elif key == b'd':
+        player_rot -= rot_step
+
+    elif key == b'e':
+        if customer_state == "waiting_order" and near_reception() and not order_accepted:
+            order_accepted = True
+
+        elif order_accepted and not drink_made and near_cook_table():
+            game_mode = "make"
+
+        elif drink_made and customer_state == "waiting_delivery" and near_reception():
+            served += 1
+
+            if made_layers == order_layers and made_has_boba == order_has_boba:
+                score += 1
+                customer_face = ":)"
+                last_result = "Correct order!"
+            else:
+                customer_face = ":("
+                last_result = "Wrong order!"
+
+            customer_state = "leaving"
+
+    elif key == b'r':
+        reset_game()
+
+    if player_pos[0] < -edge_x + 50:
+        player_pos[0] = -edge_x + 50
+    if player_pos[0] > edge_x - 50:
+        player_pos[0] = edge_x - 50
+    if player_pos[1] < -edge_y + 50:
+        player_pos[1] = -edge_y + 50
+    if player_pos[1] > edge_y - 50:
+        player_pos[1] = edge_y - 50
+
+
+def specialKeyListener(key, x, y):
+    global camera_theta, camera_height
+
+    if key == GLUT_KEY_LEFT:
+        camera_theta += 5
+    elif key == GLUT_KEY_RIGHT:
+        camera_theta -= 5
+    elif key == GLUT_KEY_UP:
+        if camera_height <= 1000:
+            camera_height += 20
+    elif key == GLUT_KEY_DOWN:
+        if camera_height >= 350:
+            camera_height -= 20
+
+
+def reset_game():
+    global player_pos, player_rot, customer_pos, customer_state
+    global score, served, game_mode
+
+    player_pos = [-350, -250, 0]
+    player_rot = 0
+    customer_pos = [door_outside[0], door_outside[1], 0]
+    customer_state = "entering"
+    score = 0
+    served = 0
+    game_mode = "shop"
+    new_order()
+
+
+# ---------------- DISPLAY ----------------
+def showScreen():
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
+    glLoadIdentity()
+    glViewport(0, 0, 1000, 800)
+
+    if game_mode == "make":
+        draw_making_screen()
+        glutSwapBuffers()
+        return
+
+    setupCamera()
+
+    draw_floor()
+    draw_walls()
+    draw_shop_objects()
+    draw_customer()
+    draw_player()
+
+    glViewport(0, 0, 1000, 800)
+
+    draw_text(10, 770, "Boba Rush 3D")
+    draw_text(10, 740, "W/S Move | A/D Rotate | E Interact | R Reset")
+    draw_text(10, 710, "Score: " + str(score) + " | Served: " + str(served))
+    draw_text(10, 680, "Customer State: " + customer_state)
+
+    if last_result != "":
+        draw_text(10, 650, last_result)
+
+    draw_popup()
+    draw_order_sample_3d_ui()
+
+    glutSwapBuffers()
+
+
+def idle():
+    global cup_spin
+
+    cup_spin += 1
+    if cup_spin >= 360:
+        cup_spin = 0
+
+    if game_mode == "shop":
+        update_customer()
+
+    glutPostRedisplay()
+
+
+# ---------------- MAIN ----------------
+def main():
+    glutInit()
+    glutInitDisplayMode(GLUT_DOUBLE | GLUT_RGB | GLUT_DEPTH)
+    glutInitWindowSize(1000, 800)
+    glutInitWindowPosition(0, 0)
+    glutCreateWindow(b"Boba Rush 3D")
+
+    new_order()
+
+    glutDisplayFunc(showScreen)
+    glutKeyboardFunc(keyboardListener)
+    glutSpecialFunc(specialKeyListener)
+    glutIdleFunc(idle)
+
+    glutMainLoop()
+
+
+if __name__ == "__main__":
+    main()
